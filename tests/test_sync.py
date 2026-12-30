@@ -8,7 +8,7 @@ class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    def notify(self, title, body, body_format=None, notify_type=None):
+    def notify(self, title, body, body_format=None, notify_type=None, event=None):
         self.sent.append((title, body, body_format))
         return True
 

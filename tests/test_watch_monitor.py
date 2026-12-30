@@ -86,7 +86,7 @@ class FakeNotifier:
         self.sent = []
         self._results = list(results)  # per-call return values; True once exhausted
 
-    def notify(self, title, body):
+    def notify(self, title, body, event=None):
         self.sent.append((title, body))
         return self._results.pop(0) if self._results else True
 

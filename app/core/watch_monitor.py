@@ -12,6 +12,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from app.core.events import Event, Stale, Watched
+
 log = logging.getLogger(__name__)
 
 # Seerr media type -> the Plex-side media type the resolver matches sections on.
@@ -117,14 +119,16 @@ class WatchMonitor:
                     f"{item.rating_key}:watched",
                     "Requester finished watching",
                     f"{who} finished watching {item.title}",
+                    Watched(item, who),
                 )
 
         if "stale" in self._events:
+            last_watched = last_watched_at(rows)
             stale = is_stale(
                 item.added_at,
                 self._now_fn(),
                 self._stale_after_days,
-                last_watched_at(rows),
+                last_watched,
                 self._unwatched_after_days,
             )
             if stale:
@@ -132,11 +136,12 @@ class WatchMonitor:
                     f"{item.rating_key}:stale",
                     "Stale request",
                     f"{item.title} (requested by {who}) is still unwatched",
+                    Stale(item, who, last_watched),
                 )
 
         return count
 
-    def _notify_once(self, key: str, title: str, body: str) -> int:
+    def _notify_once(self, key: str, title: str, body: str, event: Event) -> int:
         """Send a notification unless ``key`` was already sent. Returns 1 if sent.
 
         The key is recorded only after a real, successful send, so the event is
@@ -146,7 +151,7 @@ class WatchMonitor:
         """
         if self._state.already_notified(key):
             return 0
-        if not self._notifier.notify(title, body):
+        if not self._notifier.notify(title, body, event=event):
             log.warning("Notification %r for %s was not delivered; retrying next scan", title, key)
             return 0
         if not self._dry_run:

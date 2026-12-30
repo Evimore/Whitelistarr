@@ -201,6 +201,14 @@ Choose which events notify via `NOTIFY_ON`:
   requester hasn't watched it for `UNWATCHED_AFTER_DAYS`. For a show, watching any
   episode counts. Requires Tautulli and `FEATURE_NOTIFY=true`.
 
+**Discord** messages are embeds with the poster, a link to the title in Plex, and
+facts such as the label, the content rating and the length. The sentence above the
+embed says what happened, because phone notifications show only that. A change of
+more than four titles is sent as one list, shortened if it's too long for Discord.
+Posters are uploaded from your Plex server, so Discord never gets its address or
+token; the link holds only the server's id. To get Apprise's own Discord format instead, add `?format=text`, `?ping=...`
+or `?template=...` to the URL. Every other service gets text through Apprise.
+
 With `DRY_RUN=true`, notifications are logged but not sent. To confirm your
 channels work, use the **Send test notification** button in the web UI's Actions
 panel — it sends one real test message (ignoring `DRY_RUN`). The startup log also
