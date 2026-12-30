@@ -233,6 +233,47 @@ class PlexItem:
     def added_at(self) -> datetime | None:
         return getattr(self._v, "addedAt", None)
 
+    # --- Details for notifications. Reading one that Plex left out of a list
+    # response makes plexapi fetch the full item.
+
+    @property
+    def year(self) -> int | None:
+        return getattr(self._v, "year", None)
+
+    @property
+    def summary(self) -> str | None:
+        return getattr(self._v, "summary", None)
+
+    @property
+    def content_rating(self) -> str | None:
+        return getattr(self._v, "contentRating", None)
+
+    @property
+    def minutes(self) -> int | None:
+        return round((getattr(self._v, "duration", None) or 0) / 60_000) or None
+
+    @property
+    def season_count(self) -> int | None:
+        return getattr(self._v, "seasonCount", None)
+
+    @property
+    def web_url(self) -> str | None:
+        """Link to the item in Plex Web. Holds the server's id, never the token."""
+        return self._v.getWebURL() if hasattr(self._v, "getWebURL") else None
+
+    def poster(self) -> bytes | None:
+        """The poster as a small JPEG, scaled by Plex."""
+        thumb = getattr(self._v, "thumb", None)
+        if not thumb:
+            return None
+        server = self._v._server
+        url = server.transcodeImage(thumb, height=450, width=300, imageFormat="jpeg")
+        response = server._session.get(url, timeout=10)
+        response.raise_for_status()
+        if not response.headers.get("Content-Type", "").startswith("image/jpeg"):
+            return None
+        return response.content
+
     def guid_keys(self) -> set[str]:
         return {guid_key(src, val) for src, val in self._guids().items()}
 

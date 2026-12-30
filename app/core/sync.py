@@ -13,6 +13,7 @@ import time
 from itertools import chain
 from typing import Any
 
+from app.core.events import LabelsChanged
 from app.core.labeler import apply_labels, desired_labels, reconcile
 from app.core.matching import guid_key
 
@@ -20,6 +21,15 @@ log = logging.getLogger(__name__)
 
 # Plex media_type -> human heading for notifications.
 _TYPE_HEADING = {"movie": "Movies", "show": "TV Shows"}
+
+
+def group_by_label(changes: list[tuple[Any, str]]) -> dict[str, dict[str, list[str]]]:
+    """``[(item, label)]`` -> ``{media_type: {label: [titles]}}``."""
+    groups: dict[str, dict[str, list[str]]] = {}
+    for item, label in changes:
+        media_type = getattr(item, "media_type", "movie")
+        groups.setdefault(media_type, {}).setdefault(label, []).append(item.title)
+    return groups
 
 
 def format_label_groups(groups: dict[str, dict[str, list[str]]]) -> str:
@@ -172,19 +182,18 @@ class LabelSync:
         item: Any,
         to_add: set[str],
         to_remove: set[str],
-        added: dict[str, dict[str, list[str]]],
-        removed: dict[str, dict[str, list[str]]],
+        added: list[tuple[Any, str]],
+        removed: list[tuple[Any, str]],
     ) -> None:
         """Record label additions/removals for this item, deduped via state.
 
         A single state key per (item, label) means "we've announced this label is
         present": added -> notify once + mark; removed -> notify once + clear, so a
         later re-add announces again. Keys are casefolded (Plex capitalizes labels).
-        ``added``/``removed`` are ``{media_type: {label: [titles]}}``.
+        ``added``/``removed`` collect ``(item, label)`` pairs.
         """
         if not self._notify_labeled or self._dry_run:
             return
-        media_type = getattr(item, "media_type", "movie")
         rk = getattr(item, "rating_key", item.title)
 
         for label in to_add:
@@ -193,7 +202,7 @@ class LabelSync:
                 if self._state.already_notified(key):
                     continue
                 self._state.mark_notified(key)
-            added.setdefault(media_type, {}).setdefault(label, []).append(item.title)
+            added.append((item, label))
 
         for label in to_remove:
             key = f"label:{rk}:{label.casefold()}"
@@ -201,7 +210,7 @@ class LabelSync:
                 if not self._state.already_notified(key):
                     continue  # never announced as present -> don't announce removal
                 self._state.clear(key)
-            removed.setdefault(media_type, {}).setdefault(label, []).append(item.title)
+            removed.append((item, label))
 
     def sync_by_ids(
         self, media_type: str, tmdb_id: int | None = None, tvdb_id: int | None = None
@@ -236,8 +245,8 @@ class LabelSync:
         callers (the reactive poller) can reuse one index across many items.
         """
         changed, to_add, to_remove = self._reconcile_item(item, index)
-        added: dict[str, dict[str, list[str]]] = {}
-        removed: dict[str, dict[str, list[str]]] = {}
+        added: list[tuple[Any, str]] = []
+        removed: list[tuple[Any, str]] = []
         self._collect_label_changes(item, to_add, to_remove, added, removed)
         self._notify_label_changes(added, removed)
         return changed
@@ -246,8 +255,8 @@ class LabelSync:
         index = self.build_index()
         processed = 0
         changed = 0
-        added: dict[str, dict[str, list[str]]] = {}
-        removed: dict[str, dict[str, list[str]]] = {}
+        added: list[tuple[Any, str]] = []
+        removed: list[tuple[Any, str]] = []
         try:
             for item in self._plex.iter_items():
                 processed += 1
@@ -268,29 +277,30 @@ class LabelSync:
 
     def _notify_label_changes(
         self,
-        added: dict[str, dict[str, list[str]]],
-        removed: dict[str, dict[str, list[str]]],
+        added: list[tuple[Any, str]],
+        removed: list[tuple[Any, str]],
     ) -> None:
         """Send a 'Label Added' and/or 'Label Removed' notification.
 
-        Each message is grouped by media type with the label shown as inline code;
-        markdown so Discord renders a clean embed (green for added, orange for
-        removed) and Telegram gets organized text."""
+        Each text is grouped by media type with the label shown as inline code.
+        Discord builds an embed from the event instead."""
         if not self._notifier:
             return
         if added:
             self._notifier.notify(
                 "Label Added",
-                format_label_groups(added),
+                format_label_groups(group_by_label(added)),
                 body_format="markdown",
                 notify_type="success",
+                event=LabelsChanged(added, added=True),
             )
         if removed:
             self._notifier.notify(
                 "Label Removed",
-                format_label_groups(removed),
+                format_label_groups(group_by_label(removed)),
                 body_format="markdown",
                 notify_type="warning",
+                event=LabelsChanged(removed, added=False),
             )
 
     def reverse_sweep(self) -> dict[str, int]:

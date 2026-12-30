@@ -337,11 +337,15 @@ def create_application(settings: Settings) -> Any:
 def _send_test_notification(settings: Settings) -> bool:
     """Send one real Apprise notification to verify channels (ignores DRY_RUN)."""
     from app.clients.notify import Notifier
+    from app.core.events import ChannelTest
 
     notifier = Notifier(settings.apprise_url_list, dry_run=False)
     log.info("Sending test notification to %d channel(s)...", notifier.server_count())
     ok = notifier.notify(
-        "Test Notification", f"Whitelistarr v{__version__}", notify_type="info"
+        "Test Notification",
+        f"Whitelistarr v{__version__}",
+        notify_type="info",
+        event=ChannelTest(f"v{__version__}"),
     )
     log.info("Test notification %s", "sent OK" if ok else "FAILED (check Apprise URLs)")
     return bool(ok)
