@@ -1,8 +1,10 @@
 name: Labeler
 
 # Apply path-based labels to PRs from .github/labeler.yml.
+# GitHub blocks pull_request_target in public repositories by default, and a fork's
+# pull_request token can't write labels, so PRs from forks are skipped.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -11,6 +13,7 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@v6
